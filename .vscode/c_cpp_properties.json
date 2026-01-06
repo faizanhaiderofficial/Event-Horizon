@@ -1,0 +1,32 @@
+{
+    "configurations": [
+        {
+            "name": "Win32",
+            "includePath": [
+                    "${default}",
+                    "${workspaceFolder}/**",
+                    "E:\\OOP project\\SFML-3.0.2\\include",
+                    "E:/MYSYS64/mingw64/include",
+                    "E:/MYSYS64/mingw64/include/c++/15.2.0",
+                    "E:/MYSYS64/mingw64/include/c++/15.2.0/x86_64-w64-mingw32",
+                    "E:/MYSYS64/mingw64/lib/gcc/x86_64-w64-mingw32/15.2.0/include",
+                    "E:/MYSYS64/mingw64/lib/gcc/x86_64-w64-mingw32/15.2.0/include-fixed"
+            ],
+            "defines": [],
+                "compilerPath": "E:/MYSYS64/mingw64/bin/g++.exe",
+            "browse": {
+                "path": [
+                    "E:/MYSYS64/mingw64/include",
+                    "E:/OOP project/SFML-3.0.2/include",
+                    "${workspaceFolder}/**"
+                ],
+                "limitSymbolsToIncludedHeaders": true,
+                "databaseFilename": ""
+            },
+            "cStandard": "c17",
+            "cppStandard": "c++17",
+            "intelliSenseMode": "windows-gcc-x64"
+        }
+    ],
+    "version": 4
+}
