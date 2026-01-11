@@ -1,29 +1,41 @@
 #pragma once
 #include <SFML/Graphics.hpp>
-#include "Map.hpp"
-#include <memory>
 #include <vector>
+#include <memory>
+#include "Projectile.hpp"
+#include "ParticleSystem.hpp" 
+
+class Map; 
 
 class Player {
 public:
     Player();
 
-    void update(float dt, const Map& map);
+    void update(float dt, Map& map, ParticleSystem& particles);
     void draw(sf::RenderTarget& target);
-
-    sf::Vector2f getPosition() const;
+    
+    sf::Vector2f getCenter() const;
     void setPosition(sf::Vector2f pos);
 
-    // Camera helper
-    sf::Vector2f getCenter() const;
+    void setAstronautMode(bool enable);
+    bool isAstronaut() const { return m_isAstronaut; }
 
 private:
-    void handleInput();
+    void handleInput(float dt);
     void updateAnimation(float dt);
     bool checkCollision(sf::Vector2f newPos, const Map& map);
+    void shoot();
 
-    std::shared_ptr<sf::Texture> m_texture;
+    // Visuals
+    std::shared_ptr<sf::Texture> m_texture; // Ship
+    std::shared_ptr<sf::Texture> m_astroTexture; // Astronaut
     sf::Sprite m_sprite;
+    
+    bool m_isAstronaut;
+    
+    // Projectiles
+    std::vector<Projectile> m_projectiles;
+    float m_shootTimer;
 
     // Animation
     struct AnimSet { std::vector<sf::IntRect> frames; float frameTime = 0.12f; };
@@ -36,7 +48,11 @@ private:
     // Movement
     sf::Vector2f m_position;
     sf::Vector2f m_velocity;
-    float m_moveSpeed;
+    sf::Vector2f m_acceleration;
+    float m_maxSpeed;
+    float m_friction;
+    float m_accelRate;
+    float m_currentRotation;
 
     // Jump
     bool m_jumping;

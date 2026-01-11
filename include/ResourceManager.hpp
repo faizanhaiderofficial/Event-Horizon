@@ -11,8 +11,12 @@ public:
     
     // Returns a shared pointer to the texture. Loads it if not already loaded.
     std::shared_ptr<sf::Texture> getTexture(const std::string& path);
+    
+    // Returns a shared pointer to the font. Loads it if not already loaded.
+    std::shared_ptr<sf::Font> getFont(const std::string& path);
 
 private:
     ResourceManager() = default;
     std::map<std::string, std::shared_ptr<sf::Texture>> m_textures;
+    std::map<std::string, std::shared_ptr<sf::Font>> m_fonts;
 };

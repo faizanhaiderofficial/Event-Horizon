@@ -24,15 +24,23 @@ public:
     
     // Collision Helper
     bool isSolid(int tileId) const;
+    
+    enum class Mode { Space, Station };
+    void setMode(Mode mode);
+
+    // Combat & Particles
+    void destroyTile(int x, int y);
+    std::vector<sf::Vector2f> getBlackholeLocations() const;
 
 private:
-    std::vector<int> m_tiles;
-    
+    std::vector<int> m_tiles;       // Space Tiles
+    std::vector<int> m_stationTiles; // Station Tiles
+    Mode m_mode = Mode::Space;
+
     // Rendering
-    std::shared_ptr<sf::Texture> m_texture;
-    sf::Sprite m_sprite; // 0=grass, 1=path, 2=elevated
+    std::shared_ptr<sf::Texture> m_texture;       // Space Tileset
+    std::shared_ptr<sf::Texture> m_stationTexture; // Station Tileset
+    sf::Sprite m_sprite; 
     
-    // For rendering optimization, we could use a VertexArray, but 
-    // for this scale, RectangleShape in a loop is acceptable (per main.cpp).
-    // We can optimize later.
+    void generateStation();
 };
