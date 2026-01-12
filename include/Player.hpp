@@ -16,9 +16,22 @@ public:
     
     sf::Vector2f getCenter() const;
     void setPosition(sf::Vector2f pos);
-
-    void setAstronautMode(bool enable);
-    bool isAstronaut() const { return m_isAstronaut; }
+    
+    bool hasWon() const { return m_hasWon; }
+    bool isDead() const { return m_isDead; } // Added accessor
+    void die(); // Public method to kill player
+    void takeDamage(int damage); // Added takeDamage method
+    
+    // Bullet Collision Logic
+    // Returns indices of killed enemies (or handles it internally if we pass vector)
+    // Actually, passing vector is easiest for now.
+    // Forward declare Enemy? Or include Enemy.hpp? 
+    // Enemy.hpp includes ResourceManager, harmless.
+    // But circular dependency if Enemy includes Player (it doesn't).
+    // Let's forward declare class Enemy; in header.
+    void checkBulletCollisions(std::vector<class Enemy>& enemies, ParticleSystem& particles);
+    
+    const sf::Sprite& getSprite() const { return m_sprite; }
 
 private:
     void handleInput(float dt);
@@ -28,10 +41,8 @@ private:
 
     // Visuals
     std::shared_ptr<sf::Texture> m_texture; // Ship
-    std::shared_ptr<sf::Texture> m_astroTexture; // Astronaut
+
     sf::Sprite m_sprite;
-    
-    bool m_isAstronaut;
     
     // Projectiles
     std::vector<Projectile> m_projectiles;
@@ -53,13 +64,11 @@ private:
     float m_friction;
     float m_accelRate;
     float m_currentRotation;
-
-    // Jump
-    bool m_jumping;
-    float m_jumpTimer;
-    float m_verticalOffset; // For visual jump
     
-    // Constants
-    const float JUMP_DURATION = 0.36f;
-    const float JUMP_HEIGHT = 8.f;
+    // Death
+    bool m_isDead;
+    bool m_hasWon;
+    float m_deadTimer;
+
+    float m_verticalOffset; // For visual jump
 };

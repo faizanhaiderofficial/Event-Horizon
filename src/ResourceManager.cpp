@@ -25,6 +25,43 @@ std::shared_ptr<sf::Texture> ResourceManager::getTexture(const std::string& path
     return texture;
 }
 
+std::shared_ptr<sf::Texture> ResourceManager::getTextureWithMask(const std::string& path, sf::Color maskColor) {
+    // Cache key could be path + color? For now just path as simple cache.
+    // If strict we should differentiate. But for this project simple is fine.
+    
+    auto it = m_textures.find(path);
+    if (it != m_textures.end()) {
+        return it->second;
+    }
+
+    auto texture = std::make_shared<sf::Texture>();
+    sf::Image img;
+    if (img.loadFromFile(path)) {
+        // Auto-detect mask color from top-left pixel (0,0)
+        // This is robust against slight variations in generated background colors
+        if (img.getSize().x > 0 && img.getSize().y > 0) {
+            sf::Color autoMask = img.getPixel({0, 0});
+            img.createMaskFromColor(autoMask);
+            std::cout << "[ResourceManager] Auto-masked " << path << " with color (" 
+                      << (int)autoMask.r << "," << (int)autoMask.g << "," << (int)autoMask.b << ")" << std::endl;
+        } else {
+            // Fallback
+            img.createMaskFromColor(maskColor);
+        }
+
+        if (!texture->loadFromImage(img)) {
+            std::cerr << "[ResourceManager] Failed to upload masked texture to GPU: " << path << std::endl;
+        } else {
+            std::cout << "[ResourceManager] Loaded masked texture: " << path << std::endl;
+        }
+    } else {
+        std::cerr << "[ResourceManager] Failed to load image for mask: " << path << std::endl;
+    }
+    
+    m_textures[path] = texture;
+    return texture;
+}
+
 std::shared_ptr<sf::Font> ResourceManager::getFont(const std::string& path) {
     auto it = m_fonts.find(path);
     if (it != m_fonts.end()) {

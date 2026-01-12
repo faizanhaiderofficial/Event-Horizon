@@ -11,6 +11,7 @@ public:
     
     // Returns a shared pointer to the texture. Loads it if not already loaded.
     std::shared_ptr<sf::Texture> getTexture(const std::string& path);
+    std::shared_ptr<sf::Texture> getTextureWithMask(const std::string& path, sf::Color maskColor);
     
     // Returns a shared pointer to the font. Loads it if not already loaded.
     std::shared_ptr<sf::Font> getFont(const std::string& path);

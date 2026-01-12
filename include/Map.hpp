@@ -5,8 +5,8 @@
 class Map {
 public:
     static const int TILE_SIZE = 16;
-    static const int COLS = 40;
-    static const int ROWS = 30;
+    static const int COLS = 400;
+    static const int ROWS = 400;
 
     Map();
 
@@ -24,23 +24,37 @@ public:
     
     // Collision Helper
     bool isSolid(int tileId) const;
-    
-    enum class Mode { Space, Station };
-    void setMode(Mode mode);
 
     // Combat & Particles
     void destroyTile(int x, int y);
+    // Combat & Particles
+
+    
+    struct GravitySource {
+        sf::Vector2f position;
+        float strength; // e.g. 5000 for sun, 10000 for blackhole
+        float radius;   // Collision radius
+        int type;       // Tile ID (100=Sun, 104=Earth, etc)
+    };
+    std::vector<GravitySource> getGravitySources() const;
+    sf::Vector2f getEarthPosition() const;
+    
     std::vector<sf::Vector2f> getBlackholeLocations() const;
 
 private:
     std::vector<int> m_tiles;       // Space Tiles
-    std::vector<int> m_stationTiles; // Station Tiles
-    Mode m_mode = Mode::Space;
+    sf::Vector2f m_earthPos;
 
     // Rendering
     std::shared_ptr<sf::Texture> m_texture;       // Space Tileset
-    std::shared_ptr<sf::Texture> m_stationTexture; // Station Tileset
+    std::shared_ptr<sf::Texture> m_bgTexture;
+    std::shared_ptr<sf::Texture> m_objectsTexture;
+    std::shared_ptr<sf::Texture> m_earthTexture;
+    std::shared_ptr<sf::Texture> m_asteroidTexture;
+
     sf::Sprite m_sprite; 
-    
-    void generateStation();
+    sf::Sprite m_bgSprite;
+    sf::Sprite m_objSprite; 
+    sf::Sprite m_earthSprite; 
+    sf::Sprite m_asteroidSprite; 
 };

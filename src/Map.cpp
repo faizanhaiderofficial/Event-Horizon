@@ -5,12 +5,18 @@
 #include <random>
 
 Map::Map() 
-    : m_texture(ResourceManager::get().getTexture("assets/tileset.png"))
-    , m_stationTexture(ResourceManager::get().getTexture("assets/station_tileset.png"))
+    : m_texture(ResourceManager::get().getTextureWithMask("assets/tileset.png", sf::Color::Black))
+    , m_bgTexture(ResourceManager::get().getTexture("assets/clean_bg.png"))
+    , m_objectsTexture(ResourceManager::get().getTextureWithMask("assets/space_objects.png", sf::Color::Black))
+    , m_earthTexture(ResourceManager::get().getTextureWithMask("assets/earth.png", sf::Color::Black))
+    , m_asteroidTexture(ResourceManager::get().getTextureWithMask("assets/asteroid_overlay.png", sf::Color::Black))
     , m_sprite(*m_texture)
+    , m_bgSprite(*m_bgTexture)
+    , m_objSprite(*m_objectsTexture)
+    , m_earthSprite(*m_earthTexture)
+    , m_asteroidSprite(*m_asteroidTexture)
 {
     m_tiles.resize(COLS * ROWS, 0);
-    m_stationTiles.resize(COLS * ROWS, 4); // Default to Wall (Index 4)
 
     // Texture settings
     if (m_texture) {
@@ -24,192 +30,183 @@ Map::Map()
     std::uniform_int_distribution<int> hazardVar(12, 15);
     std::uniform_real_distribution<float> chance(0.0f, 1.0f);
 
-    // 1. Fill with Void (Space Background)
-    for (auto& t : m_tiles) t = voidVar(rng);
+    // 1. Clear Tiles (0 is now Void/Transparent)
+    std::fill(m_tiles.begin(), m_tiles.end(), 0);
 
-    // 2. Generate Nebula Clusters (Organic patches using Perlin-like smoothed noise)
-    // Simple 2D smooth noise implementation
-    auto noise2D = [&](float x, float y) {
-        int ix = (int)x;
-        int iy = (int)y;
-        float fx = x - ix;
-        float fy = y - iy;
-        
-        // Simple hash for pseudo-random gradient
-        auto hash = [](int i, int j) {
-            unsigned int h = (unsigned int)(i * 374761393 + j * 668265263);
-            h = (h ^ (h >> 13)) * 1274126177;
-            return (h ^ (h >> 16)) / 4294967296.0f;
-        };
+    // 2. No Nebula per-tile generation (using BG image now)
+    // 3. Scatter Asteroids (Tiles 8-11 in tileset.png still valid? 
+    //    User wants "clean background". 
+    //    If tileset.png asteroids are on black background, they will look bad on top of starry background.
+    //    If tileset.png has transparent background, it is fine.
+    //    Assuming tileset.png is transparent.
+    
+    // 4. Place Cosmic Objects (Planets, etc)
+    // We will store them in m_tiles? 
+    // No, Map::draw separates logic. 
+    // Let's use special tile IDs for big objects?
+    // Or just store a separate list of "SpaceObjects" like blackholes.
+    // Current Map implementation uses a grid. 
+    // I will hijack high Tile IDs for Custom Objects.
+    // IDs 100+ = Custom Objects.
+    
+    // Place Sun (100) - Far from center
+    m_tiles[100 * COLS + 300] = 100;
 
-        // Bilinear interpolation
-        float tl = hash(ix, iy);
-        float tr = hash(ix + 1, iy);
-        float bl = hash(ix, iy + 1);
-        float br = hash(ix + 1, iy + 1);
+    // Place Planets (101, 102)
+    m_tiles[320 * COLS + 50] = 101;
+    m_tiles[90 * COLS + 120] = 102;
+    
+    // Place Blackhole (103) - Corner
+    m_tiles[380 * COLS + 380] = 103;
+    
+    // Place Earth (104) - Random Location far from spawning center (200, 200)
+    int ex, ey;
+    do {
+        ex = std::rand() % (COLS - 40) + 20; // Margin of 20
+        ey = std::rand() % (ROWS - 40) + 20;
+    } while (abs(ex - 200) < 100 && abs(ey - 200) < 100); // Ensure at least 100 tiles away from center
 
-        float tx = fx * fx * (3.0f - 2.0f * fx);
-        float ty = fy * fy * (3.0f - 2.0f * fy);
-
-        return tl + tx * (tr - tl) + ty * (bl - tl + tx * (br - bl - (tr - tl)));
-    };
-
-    float scale = 0.1f;
+    m_tiles[ey * COLS + ex] = 104;
+    m_earthPos = sf::Vector2f(ex * TILE_SIZE + 8.f, ey * TILE_SIZE + 8.f);
+    
+    // Asteroids
     for (int y = 0; y < ROWS; ++y) {
         for (int x = 0; x < COLS; ++x) {
-            float n = noise2D(x * scale, y * scale);
-            // Threshold for nebula
-            if (n > 0.6f) { // High threshold = fewer, distinct clouds
-                 m_tiles[y * COLS + x] = nebulaVar(rng);
-            }
-        }
+             if (m_tiles[y * COLS + x] >= 100) continue; // Don't overwrite objects
+             // Spawn Area Protection (Center 200,200)
+             if (x > 180 && x < 220 && y > 180 && y < 220) continue; 
+             
+             // Reduced spawn rate from 0.03 to 0.005 (0.5%) for sparse feel
+             if (chance(rng) < 0.002f) { // Even sparser for huge map
+                 m_tiles[y * COLS + x] = asteroidVar(rng); // 8-11
+             }
+        } 
     }
-
-    // 3. Scatter Asteroids and Blackholes
-    for (int y = 0; y < ROWS; ++y) {
-        for (int x = 0; x < COLS; ++x) {
-            // Keep center clear for spawn
-            if (x > 15 && x < 25 && y > 10 && y < 20) continue;
-
-            float r = chance(rng);
-            if (r < 0.05f) { // 5% chance for Asteroid
-                m_tiles[y * COLS + x] = asteroidVar(rng);
-            } else if (r < 0.052f) { // 0.2% chance for Blackhole/Planet
-                m_tiles[y * COLS + x] = hazardVar(rng);
-            }
-        }
-    }
-
     
-    generateStation();
+    
+    // generateStation(); // Removed
 }
 
-void Map::setMode(Mode mode) {
-    m_mode = mode;
-    if (m_mode == Mode::Space) {
-        if (m_texture) {
-             m_sprite.setTexture(*m_texture);
-             m_sprite.setScale(sf::Vector2f(0.0625f, 0.0625f)); // 16/256
-        }
-    } else {
-        if (m_stationTexture) {
-             m_sprite.setTexture(*m_stationTexture);
-             m_sprite.setScale(sf::Vector2f(1.f, 1.f)); // 16/16
-        }
-    }
-}
+// Void Map::update(float dt) (kept above empty)
+void Map::update(float dt) {}
 
-void Map::generateStation() {
-    // Fill with Wall (4) - Vertical Wall as filler
-    // Mapping: 0-3 Floors, 4-7 Walls, 8-11 Props, 12-15 Doors
-    // 0: Metal Floor, 1: Grate, 2: Hazard, 3: White
-    // 4: Vert Wall, 5: Horiz Wall, 6: Corner, 7: Junction
-    // 8: Terminal, 9: Panel, 10: Crate, 11: Bed
-    // 12: V Door, 13: H Door, 14: Open, 15: Airlock
-    
-    std::fill(m_stationTiles.begin(), m_stationTiles.end(), 0); // Start with space/floor default? No, walls.
-    
-    // Fill Background with "Void" or "Hull"
-    // Let's use a solid color or just Wall 4 everywhere then carve rooms.
-    for (auto& t : m_stationTiles) t = 4; // Walls everywhere
-
-    auto setTile = [&](int x, int y, int t) {
-        if (x >= 0 && x < COLS && y >= 0 && y < ROWS) m_stationTiles[y * COLS + x] = t;
-    };
-
-    auto fillRect = [&](int x, int y, int w, int h, int t) {
-        for (int i = y; i < y + h; ++i) {
-            for (int j = x; j < x + w; ++j) {
-                setTile(j, i, t);
-            }
-        }
-    };
-    
-    // Draw Border logic could be added but let's just create rooms.
-    
-    // 1. Central Hub (15, 10) size 10x8
-    fillRect(15, 10, 10, 8, 0); // Metal Floor
-    
-    // 2. Bridge (Top, 18, 2) size 4x4
-    fillRect(18, 2, 4, 6, 3); // White Floor
-    // Corridor to Bridge
-    fillRect(19, 8, 2, 2, 1); // Grate Floor
-
-    // 3. Engine Room (Bottom, 15, 20) size 10x6
-    fillRect(15, 20, 10, 6, 2); // Hazard Floor
-    // Corridor
-    fillRect(19, 18, 2, 2, 1);
-
-    // 4. Quarters (Left, 2, 10) size 8x8
-    fillRect(2, 10, 8, 8, 0);
-    // Corridor
-    fillRect(10, 13, 5, 2, 1);
-    
-    // 5. Storage (Right, 30, 10) size 8x8
-    fillRect(30, 10, 8, 8, 1);
-    // Corridor
-    fillRect(25, 13, 5, 2, 1);
-    
-    // Add Props
-    setTile(16, 21, 8); // Terminal in Engine
-    setTile(23, 21, 9); // Panel in Engine
-    setTile(19, 3, 8);  // Terminal in Bridge
-    
-    // Beds in Quarters
-    setTile(3, 11, 11);
-    setTile(3, 13, 11);
-    setTile(3, 15, 11);
-    
-    // Crates in Storage
-    setTile(32, 12, 10);
-    setTile(33, 12, 10);
-    setTile(32, 13, 10);
-    
-    // Walls around rooms are implicitly there because we filled with Wall 4 initially.
-    // Need to clean up wall connections (corners) if we want to be fancy.
-    // For now, basic walls are fine.
-}
-
-void Map::update(float dt) {
-    // Static map for now
+sf::Vector2f Map::getEarthPosition() const {
+    return m_earthPos;
 }
 
 void Map::draw(sf::RenderTarget& target) {
-    auto& currentTiles = (m_mode == Mode::Space) ? m_tiles : m_stationTiles;
-    std::shared_ptr<sf::Texture> currentTx = (m_mode == Mode::Space) ? m_texture : m_stationTexture;
+    if (!m_texture) return;
+
+    // Draw Background
+    if (m_bgTexture) {
+         if (m_bgTexture->isRepeated() == false) m_bgTexture->setRepeated(true);
+         
+         m_bgSprite.setTexture(*m_bgTexture);
+         // Scale background down by 4x to make stars look sharper/smaller
+         // This requires the texture rect to be 4x larger to cover the same area.
+         m_bgSprite.setTextureRect(sf::IntRect(sf::Vector2i(0, 0), sf::Vector2i(COLS * TILE_SIZE * 4, ROWS * TILE_SIZE * 4)));
+         m_bgSprite.setScale(sf::Vector2f(0.25f, 0.25f));
+         m_bgSprite.setPosition(sf::Vector2f(0.f, 0.f));
+         target.draw(m_bgSprite);
+    }
     
-    if (!currentTx) return;
-
-    int texTileSize = (m_mode == Mode::Space) ? 256 : 16;
-    const int TEXTURE_COLS = 4;
-
-    // Reset sprite settings based on mode logic in setMode, but ensure here
-    m_sprite.setTexture(*currentTx);
-    float scale = (float)TILE_SIZE / (float)texTileSize;
+    // Draw Tiles / Objects
+    m_sprite.setTexture(*m_texture); // Asteroids/Tileset
+    float scale = (float)TILE_SIZE / 256.f;
     m_sprite.setScale(sf::Vector2f(scale, scale));
-
-    for (int y = 0; y < ROWS; ++y)
-    {
-        for (int x = 0; x < COLS; ++x)
-        {
-            int t = currentTiles[y * COLS + x];
+    
+    for (int y = 0; y < ROWS; ++y) {
+        for (int x = 0; x < COLS; ++x) {
+            int t = m_tiles[y * COLS + x];
+            if (t == 0) continue; // Void/Transparent
             
-            // Calculate texture rect
-            int tx = (t % TEXTURE_COLS) * texTileSize;
-            int ty = (t / TEXTURE_COLS) * texTileSize;
-            
-            m_sprite.setTextureRect(sf::IntRect(sf::Vector2i(tx, ty), sf::Vector2i(texTileSize, texTileSize)));
-            m_sprite.setPosition(sf::Vector2f((float)(x * TILE_SIZE), (float)(y * TILE_SIZE)));
-            
-            target.draw(m_sprite);
+            if (t == 104) {
+                  // Draw Earth
+                  if (m_earthTexture) {
+                      sf::Vector2u sz = m_earthTexture->getSize();
+                      m_earthSprite.setTexture(*m_earthTexture);
+                      m_earthSprite.setOrigin(sf::Vector2f(sz.x/2.f, sz.y/2.f));
+                      
+                      float targetSize = 120.f;
+                      float scale = targetSize / (float)sz.x;
+                      m_earthSprite.setScale(sf::Vector2f(scale, scale));
+                      
+                      m_earthSprite.setPosition(sf::Vector2f((x * TILE_SIZE) + 8.f, (y * TILE_SIZE) + 8.f));
+                      target.draw(m_earthSprite);
+                  }
+            } else if (t >= 100) {
+                    // Special Object (Sun, Planets, Blackhole)
+                    int objId = t - 100; // 0=Sun, 1=P1, 2=P2, 3=Blackhole
+                    // Assuming 2x2 grid in space_objects.png
+                    sf::Vector2u texSz = m_objectsTexture->getSize();
+                    int cellW = texSz.x / 2;
+                    int cellH = texSz.y / 2;
+                    
+                    int c = objId % 2;
+                    int r = objId / 2;
+                    
+                    m_objSprite.setTextureRect(sf::IntRect(sf::Vector2i(c * cellW, r * cellH), sf::Vector2i(cellW, cellH)));
+                    m_objSprite.setOrigin(sf::Vector2f(cellW/2.f, cellH/2.f));
+                    
+                    // Scaling: Making them reasonably big (e.g. 64px)
+                    float objScale = 64.f / (float)cellW; 
+                    m_objSprite.setScale(sf::Vector2f(objScale, objScale));
+                    
+                     m_objSprite.setPosition(sf::Vector2f((x * TILE_SIZE) + 8.f, (y * TILE_SIZE) + 8.f));
+                     target.draw(m_objSprite);
+                } else if (t >= 8 && t <= 11) {
+                     // Asteroid Overlay
+                     // Use the new transparent overlay texture
+                     // There are 4 sprites in a 2x2 grid (assuming generated image structure)
+                     // Let's assume the sheet is square.
+                     if (m_asteroidTexture) {
+                         sf::Vector2u sz = m_asteroidTexture->getSize();
+                         int cellW = sz.x / 2;
+                         int cellH = sz.y / 2;
+                         
+                         // Deterministic Randomness based on position
+                         int seed = x * 12345 + y * 67890;
+                         int variant = (seed % 4); // 0-3
+                         
+                         int c = variant % 2;
+                         int r = variant / 2;
+                         
+                         m_asteroidSprite.setTexture(*m_asteroidTexture);
+                         m_asteroidSprite.setTextureRect(sf::IntRect({c * cellW, r * cellH}, {cellW, cellH}));
+                         m_asteroidSprite.setOrigin(sf::Vector2f(cellW/2.f, cellH/2.f));
+                         
+                         // Random Rotation & Slight Offset
+                         float rotation = (float)(seed % 360);
+                         float offsetX = (float)((seed % 8) - 4);
+                         float offsetY = (float)((seed % 9) - 4);
+                         // Varied sizes: 0.4 to 1.6 scale range
+                         float scaleVar = 0.4f + (float)(seed % 12) / 10.f; 
+                         
+                         // Base size ~ 32px
+                         float baseScale = 32.f / (float)cellW; 
+                         m_asteroidSprite.setScale(sf::Vector2f(baseScale * scaleVar, baseScale * scaleVar));
+                         m_asteroidSprite.setRotation(sf::degrees(rotation));
+                         
+                         m_asteroidSprite.setPosition(sf::Vector2f((x * TILE_SIZE) + 8.f + offsetX, (y * TILE_SIZE) + 8.f + offsetY));
+                         target.draw(m_asteroidSprite);
+                     }
+                } else {
+                    // Other Standard Tile (Asteroid from tileset.png, if any are left)
+                    // This block will now only draw tiles 1-7, 12-15 if they were ever used.
+                    // Asteroids 8-11 are now handled by the new block.
+                    int tx = (t % 4) * 256;
+                    int ty = (t / 4) * 256;
+                    m_sprite.setTextureRect(sf::IntRect({tx, ty}, {256, 256}));
+                    m_sprite.setPosition(sf::Vector2f(x * TILE_SIZE, y * TILE_SIZE));
+                    target.draw(m_sprite);
+                }
         }
     }
 }
 
 int Map::getTileType(int x, int y) const {
     if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return 1; 
-    if (m_mode == Mode::Space) return m_tiles[y * COLS + x];
-    return m_stationTiles[y * COLS + x];
+    return m_tiles[y * COLS + x];
 }
 
 int Map::getTileAt(float x, float y) const {
@@ -219,29 +216,20 @@ int Map::getTileAt(float x, float y) const {
 }
 
 bool Map::isSolid(int tileId) const {
-    if (m_mode == Mode::Space) {
-        // 8-11: Asteroids
-        // 12-15: Black Hole
-        if (tileId >= 8 && tileId <= 15) return true;
-        return false;
-    } else {
-        // Station Logic
-        // 0-3 Floors (Walkable)
-        // 4-7 Walls (Solid)
-        // 8-11 Props (Solid)
-        // 12,13 Closed Doors (Solid)
-        // 14 Open Door (Walkable)
-        // 15 Airlock (Solid?) Let's make it solid border.
-        if (tileId >= 4 && tileId <= 13) return true;
-        if (tileId == 15) return true;
-        return false;
-    }
+    // 103 = Blackhole
+    if (tileId == 103) return true;
+    
+    // 100, 101, 102 = Sun/Planets (Solid)
+    if (tileId >= 100 && tileId <= 104) return true; // Include Earth (104)
+    
+    // 8-11: Asteroids
+    if (tileId >= 8 && tileId <= 11) return true;
+    
+    return false;
 }
 
 void Map::destroyTile(int x, int y) {
     if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return;
-    
-    if (m_mode == Mode::Station) return; // Cannot destroy station tiles
     
     // Only destroy asteroids (8-11)
     if (m_tiles[y * COLS + x] >= 8 && m_tiles[y * COLS + x] <= 11) {
@@ -249,12 +237,37 @@ void Map::destroyTile(int x, int y) {
     }
 }
 
+std::vector<Map::GravitySource> Map::getGravitySources() const {
+    std::vector<GravitySource> sources;
+    for (int y = 0; y < ROWS; ++y) {
+        for (int x = 0; x < COLS; ++x) {
+            int t = m_tiles[y * COLS + x];
+            if (t >= 100 && t <= 104) {
+                sf::Vector2f pos((x * TILE_SIZE) + 8.f, (y * TILE_SIZE) + 8.f);
+                float strength = 0.f;
+                float radius = 20.f;
+                
+                // 100: Sun, 101: P1, 102: P2, 103: Blackhole, 104: Earth
+                switch(t) {
+                    case 100: strength = 12000000.f; radius = 60.f; break; // Sun 
+                    case 101: strength = 6000000.f; radius = 45.f; break; // Planet 1
+                    case 102: strength = 8000000.f; radius = 50.f; break; // Planet 2
+                    case 103: strength = 20000000.f; radius = 20.f; break; // Blackhole (Small visual but deadly)
+                    case 104: strength = 10000000.f; radius = 55.f; break; // Earth
+                }
+                sources.push_back({pos, strength, radius, t});
+            }
+        }
+    }
+    return sources;
+}
+
 std::vector<sf::Vector2f> Map::getBlackholeLocations() const {
     std::vector<sf::Vector2f> locs;
     for (int y = 0; y < ROWS; ++y) {
         for (int x = 0; x < COLS; ++x) {
             int t = m_tiles[y * COLS + x];
-            if (t >= 12 && t <= 15) {
+            if (t == 103) { // Blackhole ID
                 locs.push_back(sf::Vector2f((x * TILE_SIZE) + 8.f, (y * TILE_SIZE) + 8.f));
             }
         }

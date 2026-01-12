@@ -3,7 +3,9 @@
 #include "../include/ResourceManager.hpp"
 #include <cmath>
 #include <iostream>
+#include <iostream>
 #include <algorithm>
+#include "../include/Enemy.hpp"
 
 Player::Player() 
     : m_dirRow(3) // Start facing up
@@ -14,13 +16,13 @@ Player::Player()
     , m_accelRate(800.f)
     , m_friction(500.f)
     , m_currentRotation(0.f)
-    , m_jumping(false)
-    , m_jumpTimer(0.f)
-    , m_verticalOffset(0.f)
+
     , m_texture(ResourceManager::get().getTexture("assets/player_fixed.png"))
-    , m_astroTexture(ResourceManager::get().getTexture("assets/astronaut_fixed.png"))
     , m_sprite(*m_texture)
-    , m_isAstronaut(false)
+    , m_isDead(false)
+    , m_hasWon(false)
+    , m_deadTimer(0.f)
+    , m_verticalOffset(0.f)
 {
     // Clean, standard sprite sheet setup
     if (m_texture->getSize().x > 0) {
@@ -49,12 +51,31 @@ Player::Player()
         m_sprite.setScale(sf::Vector2f(scale, scale)); 
     }
     
-    m_position = sf::Vector2f(19 * 16.f, 15 * 16.f);
+    // Start Position
+    m_position = sf::Vector2f(200 * 16.f, 200 * 16.f);
 }
 
 // ... (Previous code)
 
 void Player::update(float dt, Map& map, ParticleSystem& particles) {
+    if (m_isDead) {
+        m_deadTimer -= dt;
+        if (m_deadTimer <= 0.f) {
+            // Respawn
+            m_isDead = false;
+            m_hasWon = false; // Reset win state on death (though shouldn't die if won)
+            m_position = sf::Vector2f(200 * 16.f, 200 * 16.f); // Base Pos (Center of 400x400)
+            m_velocity = sf::Vector2f(0.f, 0.f);
+        }
+        return; // Don't update physics/input
+    }
+    
+    if (m_hasWon) {
+        // Stop movement, just drift or stay still
+        m_velocity = sf::Vector2f(0.f, 0.f);
+        return; 
+    }
+
     handleInput(dt);
 
     // Fire Cooldown
@@ -104,157 +125,133 @@ void Player::update(float dt, Map& map, ParticleSystem& particles) {
     // ... (Keep existing blackhole & gravity logic) ...
     int tx = (int)(m_position.x / 16.f);
     int ty = (int)(m_position.y / 16.f);
-    int range = 5; 
+ 
     
+
+    
+    // Generic Gravity
     sf::Vector2f gravity(0.f, 0.f);
-    
-    auto blackholes = map.getBlackholeLocations();
+    auto gravitySources = map.getGravitySources();
 
-    for (int y = ty - range; y <= ty + range; ++y) {
-        for (int x = tx - range; x <= tx + range; ++x) {
-            int t = map.getTileType(x, y);
-            if (t >= 12 && t <= 15) { // Blackhole
-                sf::Vector2f holePos((x * 16.f) + 8.f, (y * 16.f) + 8.f);
-                sf::Vector2f toHole = holePos - m_position;
-                float distSq = toHole.x * toHole.x + toHole.y * toHole.y;
-                float dist = std::sqrt(distSq);
-                
-                // Spawn "Bending Light" particles occasionally near player if close to blackhole
-                if (dist < 100.f && (rand() % 10 == 0)) {
-                    sf::Vector2f pPos = m_position + sf::Vector2f((float)(rand()%20-10), (float)(rand()%20-10));
-                    particles.addParticle(pPos, sf::Vector2f(0.f, 0.f), sf::Color::Magenta, 1.0f);
-                }
+    for (const auto& grav : gravitySources) {
+        sf::Vector2f toSource = grav.position - m_position;
+        float distSq = toSource.x * toSource.x + toSource.y * toSource.y;
+        float dist = std::sqrt(distSq);
 
-                if (dist < 10.f) {
-                    std::cout << "Sucked into blackhole! Respawning..." << std::endl;
-                    m_position = sf::Vector2f(320.f, 240.f); 
-                    m_velocity = sf::Vector2f(0.f, 0.f);
-                    return;
-                }
+        // Visual bending
+        if (dist < 150.f && (rand() % 20 == 0)) {
+            // Only near blackholes (strength > 10000)
+            if (grav.strength > 15000000.f) { /* ... */ }
+        }
 
-                if (dist > 0.1f) {
-                    float force = 3000.f / distSq; 
-                    gravity += (toHole / dist) * force;
-                }
+        // Radial Collision (Planet Crash)
+        if (dist < grav.radius) {
+            if (grav.type == 104) {
+                 // Earth! Victory!
+                 m_hasWon = true;
+                 std::cout << "Sanctuary Reached! Mission Accomplished." << std::endl;
+                 return;
             }
+            
+            // Other planets -> Death
+            std::cout << "Crashed into planet! Respawning..." << std::endl;
+            m_isDead = true; 
+            m_deadTimer = 2.0f;
+            particles.spawnEnhancedExplosion(m_position, sf::Color::Red);
+            return;
+        }
+
+        if (dist < 10.f && grav.strength > 15000000.f) {
+            std::cout << "Sucked into blackhole! Respawning..." << std::endl;
+            m_isDead = true; 
+            m_deadTimer = 2.0f;
+            return;
+        }
+
+        if (dist > 0.1f) {
+            // Newton gravity REMOVED as per user request
+            // float force = grav.strength / distSq; 
+            // gravity += (toSource / dist) * force;
         }
     }
     
-    // ... (Gravity Logic - Only for Ship?)
-    // Actually gravity pulling astronaut is funny/cool, let's keep it or disable?
-    // Among Us style usually has artificial gravity. Let's disable blackhole pull for now.
-    if (!m_isAstronaut) {
-         m_velocity += gravity * dt;
-    }
+    // m_velocity += gravity * dt * 25.f; // Gravity removed
+
 
     // Movement Physics
     sf::Vector2f nextPos = m_position + m_velocity * dt;
     
-    if (!m_isAstronaut) {
-        // Ship Collision with Map
-        // X Collision
-        if (!checkCollision(sf::Vector2f(nextPos.x, m_position.y), map)) {
-            m_position.x = nextPos.x;
-        } else {
-            m_velocity.x = 0.f; // Bonk
-        }
-
-        // Y Collision
-        if (!checkCollision(sf::Vector2f(m_position.x, nextPos.y), map)) {
-            m_position.y = nextPos.y;
-        } else {
-            m_velocity.y = 0.f; // Bonk
-        }
-    } else {
-        // Astronaut Collision (Simple Room Bounds)
-        // Room is roughly -500 to 500? Sprite is 1000x1000 centered at -500,-500? 
-        // Wait, m_interiorSprite setPosition(-500,-500). TextureRect 1000x1000.
-        // So bounds are -500 to 500.
-        float limit = 450.f;
-        if (nextPos.x < -limit) nextPos.x = -limit;
-        if (nextPos.x > limit)  nextPos.x = limit;
-        if (nextPos.y < -limit) nextPos.y = -limit;
-        if (nextPos.y > limit)  nextPos.y = limit;
+    // Ship Collision with Map
+    // Helper to check what we hit
+    auto checkHit = [&](sf::Vector2f pos) -> int {
+        float hx = pos.x - 4.f; 
+        float hy = pos.y - 8.f; 
+        float hw = 8.f;
+        float hh = 8.f;
+        // Check 4 corners
+        int t = map.getTileAt(hx, hy);
+        if (map.isSolid(t)) return t;
+        t = map.getTileAt(hx+hw, hy);
+        if (map.isSolid(t)) return t;
+        t = map.getTileAt(hx, hy+hh);
+        if (map.isSolid(t)) return t;
+        t = map.getTileAt(hx+hw, hy+hh);
+        if (map.isSolid(t)) return t;
         
-        m_position = nextPos;
+        return 0; // Safe
+    };
+
+    // X Collision
+    int hitX = checkHit(sf::Vector2f(nextPos.x, m_position.y));
+    if (hitX == 0) {
+        m_position.x = nextPos.x;
+    } else {
+        // Check if we hit a planet/star (100-104)
+        if (hitX >= 100 && hitX <= 104) {
+             m_isDead = true;
+             m_deadTimer = 2.0f;
+             particles.spawnEnhancedExplosion(m_position, sf::Color::Red);
+             return;
+        }
+        m_velocity.x = 0.f; // Bonk
+    }
+
+    // Y Collision
+    int hitY = checkHit(sf::Vector2f(m_position.x, nextPos.y));
+    if (hitY == 0) {
+        m_position.y = nextPos.y;
+    } else {
+        // Check if we hit a planet/star
+        if (hitY >= 100 && hitY <= 104) {
+             m_isDead = true;
+             m_deadTimer = 2.0f;
+             particles.spawnExplosion(m_position, 50, sf::Color::Red);
+             particles.spawnExplosion(m_position, 30, sf::Color(255, 128, 0));
+             return;
+        }
+        m_velocity.y = 0.f; // Bonk
     }
 
     // Rotation Logic (Face velocity) - ONLY FOR SHIP
-    if (!m_isAstronaut) {
-        float speed = std::sqrt(m_velocity.x * m_velocity.x + m_velocity.y * m_velocity.y);
-        if (speed > 10.f) { 
-            float targetRotation = std::atan2(m_velocity.y, m_velocity.x) * 180.f / 3.14159f;
-            targetRotation += 90.f; 
-    
-            float diff = targetRotation - m_currentRotation;
-            while (diff < -180.f) diff += 360.f;
-            while (diff > 180.f) diff -= 360.f;
-            
-            m_currentRotation += diff * 10.f * dt; 
-        }
-        m_moving = speed > 5.f;
-    } else {
-        // Astronaut Moving
-        m_moving = (m_velocity.x != 0.f || m_velocity.y != 0.f);
+    float speed = std::sqrt(m_velocity.x * m_velocity.x + m_velocity.y * m_velocity.y);
+    if (speed > 10.f) { 
+        float targetRotation = std::atan2(m_velocity.y, m_velocity.x) * 180.f / 3.14159f;
+        targetRotation += 90.f; 
+
+        float diff = targetRotation - m_currentRotation;
+        while (diff < -180.f) diff += 360.f;
+        while (diff > 180.f) diff -= 360.f;
+        
+        m_currentRotation += diff * 10.f * dt; 
     }
+    m_moving = speed > 5.f;
     
     updateAnimation(dt);
 }
 
-void Player::setAstronautMode(bool enable) {
-    m_isAstronaut = enable;
-    if (enable) {
-        m_sprite.setTexture(*m_astroTexture);
-        m_currentRotation = 0.f; // Reset rotation so draw() doesn't spin us
-        
-        // Setup Astronaut Anims (assuming 4x4 like ship for now, simpler)
-        // If the generated sprite sheet is typical: Row 0=Down, 1=Left, 2=Right, 3=Up? 
-        // Or Up/Down/Left/Right. Let's assume standard 4x4 grid.
-        int cols = 4;
-        int rows = 4;
-        sf::Vector2u size = m_astroTexture->getSize();
-        int frameW = size.x / cols;
-        int frameH = size.y / rows;
-        
-        m_anims.clear();
-        m_anims.resize(rows);
-        for (int r = 0; r < rows; ++r) {
-             for (int c = 0; c < cols; ++c) {
-                 m_anims[r].frames.push_back(sf::IntRect({c*frameW, r*frameH}, {frameW, frameH}));
-             }
-        }
-        m_sprite.setOrigin(sf::Vector2f(frameW/2.f, frameH/2.f));
-        
-        // Dynamic Scale to target height (e.g. 42px)
-        // detailed 16x16 pixel art usually is rendered larger, but let's stick to visible but contained.
-        // Dynamic Scale to target height
-        // New Sprite Sheet is clean. Let's make player reasonably sized.
-        float targetH = 20.f; // Closer to tile size (16) but distinct
-        float scale = targetH / (float)frameH;
-        m_sprite.setScale(sf::Vector2f(scale, scale)); 
-    } else {
-        m_sprite.setTexture(*m_texture);
-        // Reset Ship Anims logic...
-        int cols = 4;
-        int rows = 4;
-        sf::Vector2u size = m_texture->getSize();
-        int frameW = size.x / cols;
-        int frameH = size.y / rows;
-        
-        m_anims.clear();
-        m_anims.resize(rows);
-        for (int r = 0; r < rows; ++r) {
-             for (int c = 0; c < cols; ++c) {
-                 m_anims[r].frames.push_back(sf::IntRect({c*frameW, r*frameH}, {frameW, frameH}));
-             }
-        }
-        m_sprite.setOrigin(sf::Vector2f(frameW/2.f, frameH/2.f));
-        m_sprite.setScale(sf::Vector2f(2.f, 2.f));
-    }
-}
+// void Player::setAstronautMode(bool enable) {} // Removed
 
 void Player::shoot() {
-    if (m_isAstronaut) return; // No shooting in station
     if (m_shootTimer > 0.f) return;
     
     // Fire in direction of rotation
@@ -274,46 +271,6 @@ void Player::shoot() {
 }
 
 void Player::handleInput(float dt) {
-    if (m_isAstronaut) {
-        // Walking Physics (Direct Control)
-        m_velocity = sf::Vector2f(0.f, 0.f);
-        float speed = 100.f; // Walk speed
-        
-        // Sprite Sheet Row Mapping for "astronaut_fixed.png":
-        // Row 0: Walk Down
-        // Row 1: Walk Left
-        // Row 2: Walk Right
-        // Row 3: Walk Up
-        
-        float currentScale = std::abs(m_sprite.getScale().x);
-
-        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W)) { 
-            m_velocity.y = -speed; 
-            m_dirRow = 3; // Up
-            m_sprite.setScale(sf::Vector2f(currentScale, currentScale));
-        }
-        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::S)) { 
-            m_velocity.y =  speed; 
-            m_dirRow = 0; // Down
-            m_sprite.setScale(sf::Vector2f(currentScale, currentScale));
-        }
-        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A)) { 
-            m_velocity.x = -speed; 
-            m_dirRow = 1; // Left
-            m_sprite.setScale(sf::Vector2f(currentScale, currentScale));
-        }
-        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D)) { 
-            m_velocity.x =  speed; 
-            m_dirRow = 2; // Right
-            m_sprite.setScale(sf::Vector2f(currentScale, currentScale));
-        }
-        
-        // Diagonal normalization
-        if (m_velocity.x != 0.f && m_velocity.y != 0.f) m_velocity *= 0.707f;
-        
-        return; // Skip ship physics
-    }
-
     // Ship Physics (Drift)
     sf::Vector2f input(0.f, 0.f);
     if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Left) || sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A))  input.x = -1.f;
@@ -343,14 +300,6 @@ void Player::handleInput(float dt) {
     if (currentSpeed > m_maxSpeed) {
         m_velocity = (m_velocity / currentSpeed) * m_maxSpeed;
     }
-
-    // Jump (Only in Astronaut Mode)
-    if (m_isAstronaut && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space)) {
-        if (!m_jumping && m_jumpTimer <= 0.f) { 
-            m_jumping = true; 
-            m_jumpTimer = JUMP_DURATION;
-        }
-    }
 }
 
 bool Player::checkCollision(sf::Vector2f newPos, const Map& map) {
@@ -374,10 +323,7 @@ bool Player::checkCollision(sf::Vector2f newPos, const Map& map) {
 void Player::updateAnimation(float dt) {
     if (m_anims.empty()) return;
 
-    // Always use Row 3 (Up/Forward) for the ship logic now... UNLESS Astronaut
-    if (!m_isAstronaut) {
-        m_dirRow = 3; 
-    } 
+    m_dirRow = 3; 
 
     if (m_moving) {
         m_animTimer += dt;
@@ -393,10 +339,11 @@ void Player::updateAnimation(float dt) {
 }
 
 void Player::draw(sf::RenderTarget& target) {
-    // Apply position + jump offset
-    m_sprite.setPosition(sf::Vector2f(std::round(m_position.x), std::round(m_position.y + m_verticalOffset)));
-    m_sprite.setRotation(sf::degrees(m_currentRotation)); 
-    target.draw(m_sprite);
+    if (!m_isDead) {
+        m_sprite.setPosition(sf::Vector2f(std::round(m_position.x), std::round(m_position.y + m_verticalOffset)));
+        m_sprite.setRotation(sf::degrees(m_currentRotation)); 
+        target.draw(m_sprite);
+    }
     
     // Draw Projectiles
     // Using a small rectangle for better visibility than a 1px line
@@ -424,3 +371,44 @@ sf::Vector2f Player::getCenter() const {
 void Player::setPosition(sf::Vector2f pos) {
     m_position = pos;
 }
+
+void Player::takeDamage(int damage) {
+    if (m_isDead || m_hasWon) return;
+    // For now, any damage kills
+    die();
+}
+
+void Player::die() {
+    if (m_isDead || m_hasWon) return;
+    
+    m_isDead = true;
+    m_deadTimer = 2.0f;
+    // We should probably spawn explosion here too or let caller do it.
+}
+
+void Player::checkBulletCollisions(std::vector<Enemy>& enemies, ParticleSystem& particles) {
+    for (auto& proj : m_projectiles) {
+        if (!proj.active) continue;
+        
+        sf::FloatRect bulletBounds({{proj.position.x - 3.f, proj.position.y - 1.f}, {6.f, 2.f}});
+        
+        for (auto& enemy : enemies) {
+            if (enemy.isDead()) continue;
+            
+            sf::FloatRect enemyBounds = enemy.getBounds();
+            if (bulletBounds.findIntersection(enemyBounds)) {
+                // Hit!
+                proj.active = false;
+                enemy.takeDamage(1); 
+                particles.spawnExplosion(proj.position, 5, sf::Color::Cyan); // Spark
+                
+                if (enemy.isDead()) {
+                     particles.spawnExplosion(enemy.getPosition(), 20, sf::Color::Magenta);
+                     // Score?
+                }
+                break; // Bullet hits one enemy
+            }
+        }
+    }
+}
+

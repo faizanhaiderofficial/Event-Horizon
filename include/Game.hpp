@@ -2,7 +2,9 @@
 #include <SFML/Graphics.hpp>
 #include "Map.hpp"
 #include "Player.hpp"
+#include "Player.hpp"
 #include "ParticleSystem.hpp"
+#include "Enemy.hpp"
 
 class Game {
 public:
@@ -20,25 +22,15 @@ private:
     Map m_map;
     Player m_player;
     ParticleSystem m_particles;
+    std::vector<Enemy> m_enemies;
+    float m_enemySpawnTimer;
+    
     sf::Clock m_clock;
     
-    // Game State
-    enum class State {
-        Flying,
-        TransitionToStation,
-        Station
-    };
-    State m_state;
-    
-    sf::Texture m_stationTx;
-    sf::Sprite m_stationSprite;
-
-
     // UI
     std::shared_ptr<sf::Font> m_font;
     sf::Text m_uiText;
     sf::Text m_splashText;
-    float m_splashTimer;
     
     // Consts (HD Resolution)
     static const unsigned int RTW = 1280;
